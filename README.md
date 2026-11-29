@@ -1,7 +1,7 @@
 # SP-REC 🎵
 **Hybrid Music Recommendation System Powered by K-Means Clustering & Euclidean Similarity**
 
-[![Streamlit App](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://data-mining-spotify-recommend-system.streamlit.io/)
+[![Streamlit App](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://data-mining-spotify-recommend-system.streamlit.app/)
 
 **SP-REC** is an interactive, content-based music recommendation engine built with Python and Streamlit. It analyzes 9 core Spotify audio features across **81,343 tracks** to generate personalized song recommendations in real time, complete with an integrated Spotify preview player.
 
