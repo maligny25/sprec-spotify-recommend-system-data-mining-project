@@ -1,29 +1,19 @@
 import pandas as pd
 
-RAW_DATA_PATH = "dataset.csv"
-CLEANED_DATA_PATH = "spotify_cleaned.csv"
+df = pd.read_csv('data.csv')
 
-FEATURE_COLS = [
-    "danceability", "energy", "loudness", "speechiness",
-    "acousticness", "instrumentalness", "liveness", "valence", "tempo"
-]
+print(f"Track count before cleaning: {len(df)}")
 
-META_COLS = ["track_id", "track_name", "artists", "track_genre"]
+drop_cols = ['release_date', 'explicit']
+df = df.drop(columns=[col for col in drop_cols if col in df.columns])
 
+df = df.dropna(subset=['name', 'artists'])
 
-def clean_dataset(raw_path: str, output_path: str):
-    df = pd.read_csv(raw_path)
-    print(f"Raw dataset row count: {len(df):,}")
+df = df.drop_duplicates(subset=['name', 'artists'], keep='first')
 
-    df = df.dropna(subset=META_COLS + FEATURE_COLS)
-    df = df.drop_duplicates(subset=["track_id"], keep="first").reset_index(drop=True)
+df['artists'] = df['artists'].astype(str).str.replace(r"[\[\]']", "", regex=True)
 
-    cleaned_df = df[META_COLS + FEATURE_COLS]
-    cleaned_df.to_csv(output_path, index=False)
+print(f"Track count after cleaning: {len(df)}")
 
-    print(f"Cleaned unique tracks count: {len(cleaned_df):,}")
-    print(f"Saved to: {output_path}")
-
-
-if __name__ == "__main__":
-    clean_dataset(RAW_DATA_PATH, CLEANED_DATA_PATH)
+df.to_csv('spotify_cleaned.csv', index=False)
+print("Process complete! 'spotify_cleaned.csv' has been created.")
