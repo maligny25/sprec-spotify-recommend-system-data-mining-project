@@ -1,17 +1,23 @@
 import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
+from sklearn.metrics.pairwise import euclidean_distances
 
 
-st.set_page_config(page_title="Spotify Recommender", layout="wide")
+st.set_page_config(page_title="SP-REC", layout="wide")
 
 @st.cache_data
 def load_data():
-    df = pd.read_csv("spotify_features_scaled.csv")
-    df["display_name"] = df["track_name"] + " - " + df ["artists"]
+    df = pd.read_csv("spotify_clustered.csv")
+    df["display_name"] = df["track_name"] + " - " + df["artists"]
     return df
 
 df = load_data()
+
+FEATURE_COLS = [
+    "danceability","energy", "loudness", "speechiness",
+    "acousticness", "instrumentalness","liveness", "valence", "tempo"
+]
 
 if "selected_songs" not in st.session_state:
     st.session_state.selected_songs = []
@@ -36,10 +42,46 @@ def remove_song(track_id):
         s for s in st.session_state.selected_songs if s["track_id"] != track_id
     ]
 
-def recommend_song(song_dict):
-    st.session_state.recommended_song = song_dict
+def generate_recommendation(df, selected_songs, top_n=15):
+    selected_ids = [s["track_id"] for s in selected_songs]
+    selected_df = df[df["track_id"].isin(selected_ids)]
 
-st.title("Spotify Recommender 🎵",text_alignment="center")
+    dominant_cluster = selected_df["cluster"].mode()[0]
+
+    candidates_df = df[
+        (df["cluster"] == dominant_cluster) & (~df["track_id"].isin(selected_ids))
+    ].copy()
+
+    if candidates_df.empty:
+        candidates_df = df[~df["track_id"].isin(selected_ids)].copy()
+
+    user_profile = selected_df[FEATURE_COLS].mean().values.reshape(1, -1)
+    candidate_features = candidates_df[FEATURE_COLS].values
+    distances = euclidean_distances(user_profile, candidate_features).flatten()
+
+    candidates_df["similarity"] = 1 / (1 + distances)
+
+    selected_genres = selected_df["track_genre"].unique()
+    genre_match = candidates_df["track_genre"].isin(selected_genres)
+    candidates_df.loc[genre_match, "similarity"] = (
+            candidates_df.loc[genre_match, "similarity"] + 0.06
+    ).clip(upper=1.0)
+
+    top_candidates = candidates_df.sort_values(by="similarity", ascending=False).head(top_n)
+    chosen = top_candidates.sample(n=1).iloc[0]
+
+    st.session_state.recommended_song = {
+        "track_id": chosen["track_id"],
+        "track_name": chosen["track_name"],
+        "artists": chosen["artists"],
+        "track_genre": chosen["track_genre"],
+        "cluster": int(chosen["cluster"]),
+        "similarity": float(chosen["similarity"])
+    }
+
+
+st.title("SP-REC 🎵",text_alignment="center")
+st.subheader("Spotify Recommender",text_alignment="center")
 
 st.divider()
 
@@ -112,19 +154,15 @@ with col2:
             if not st.session_state.selected_songs:
                 st.warning("You must select at least one song. You can select the songs from the list on left side.")
             else:
-                selected_ids = [s["track_id"] for s in st.session_state.selected_songs]
-                available_df = df[~df["track_id"].isin(selected_ids)]
-                recommended_song = available_df.sample(n=1).iloc[0]
-
-                recommend_song({"track_id":recommended_song["track_id"],"track_name": recommended_song["track_name"],"artists": recommended_song["artists"],"track_genre": recommended_song["track_genre"]})
+                generate_recommendation(df, st.session_state.selected_songs)
                 st.rerun()
 
     if st.session_state.recommended_song:
         rec = st.session_state.recommended_song
         with st.container(border=True):
             st.write(f"**{rec['track_name']}**")
-            st.write(f"**{rec['artists']}**")
-            st.caption(f"Genre: {rec['track_genre']}")
+            st.write(f"*{rec['artists']}*")
+            st.caption(f"Genre: {rec['track_genre']}  •  Cluster: {rec['cluster']}  •  Match: %{rec['similarity'] * 100:.2f}")
 
             minplay ,minadd = st.columns([1,1])
 
@@ -139,7 +177,7 @@ with col2:
 
             with minadd:
                 if st.button("➕" if not is_already_added else "✅", disabled=is_already_added,
-                             key=f"add_{rec['track_id']}"):
+                             key=f"add_middle_{rec['track_id']}"):
                     add_song({
                         "track_id": rec["track_id"],
                         "track_name": rec["track_name"],
