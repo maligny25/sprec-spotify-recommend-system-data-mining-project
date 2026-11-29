@@ -36,11 +36,16 @@ When you select one or more tracks and click **New Recommend**, SP-REC executes 
 ## 🗂️ Project Structure
 
 ```text
-SP-REC/
-├── app.py                   # Main Streamlit application & recommendation engine
-├── spotify_clustered.csv    # Preprocessed dataset with scaled features & K-Means labels (K=5)
-├── requirements.txt         # Python dependencies
-└── README.md                # Project documentation
+sprec-spotify-recommend-system-data-mining-project/
+├── app.py                                    # Streamlit web UI & hybrid recommendation engine
+├── spotify_clustered.csv                     # Final K-Means clustered dataset (K=5)
+├── requirements.txt                          # Python dependencies for deployment
+├── README.md                                 # Project documentation & live demo link
+└── pipeline/                                 # End-to-end data mining pipeline
+    ├── 01_data_cleaning.py                   # Null handling, deduplication & string cleaning
+    ├── 02_exploratory_data_analysis.py       # Correlation heatmap & audio feature distributions
+    ├── 03_feature_selection_and_scaling.py   # MinMaxScaler normalization [0, 1] for 9 audio features
+    └── 04_kmeans_clustering.py               # Elbow method analysis & K-Means (K=5) clustering
 ```
 
 ---
@@ -49,8 +54,8 @@ SP-REC/
 
 1. **Clone the repository:**
    ```bash
-   git clone https://github.com/maligny25/SP-REC.git
-   cd SP-REC
+   git clone https://github.com/maligny25/sprec-spotify-recommend-system-data-mining-project.git
+   cd sprec-spotify-recommend-system-data-mining-project
    ```
 
 2. **Install dependencies:**
