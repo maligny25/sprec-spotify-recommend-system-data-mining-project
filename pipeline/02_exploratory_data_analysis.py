@@ -47,7 +47,14 @@ plt.tight_layout()
 plt.savefig("3_energy_vs_acousticness.png")
 plt.show()
 
-top_genres = df['track_genre'].value_counts().head(10)
+top_genres = (
+    df['track_genre']
+    .dropna()
+    .str.split(', ')
+    .explode()
+    .value_counts()
+    .head(10)
+)
 plt.figure(figsize=(10, 5))
 sns.barplot(x=top_genres.values, y=top_genres.index, palette="viridis")
 plt.title("Top 10 Genres by Track Count in Dataset", fontsize=13)
