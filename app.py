@@ -108,7 +108,7 @@ def generate_recommendation(df, selected_songs, exclude_mixes=False, top_n=15):
     candidate_features = candidates_df[FEATURE_COLS].values
     distances = euclidean_distances(local_profile, candidate_features).flatten()
 
-    candidates_df["similarity"] = 1 / (1 + distances)
+    candidates_df["similarity"] = (1 - (distances / 3.0)).clip(0.0, 1.0)
 
     target_genres = parse_genres(sub_selected_df["track_genre"])
     if target_genres:
