@@ -1,3 +1,4 @@
+import random
 import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
@@ -15,9 +16,11 @@ def load_data():
 df = load_data()
 
 FEATURE_COLS = [
-    "danceability","energy", "loudness", "speechiness",
-    "acousticness", "instrumentalness","liveness", "valence", "tempo"
+    "danceability", "energy", "loudness", "speechiness",
+    "acousticness", "instrumentalness", "liveness", "valence", "tempo"
 ]
+
+MIX_KEYWORDS = r"\b(?:remix|mix|edit|club|dub|radio edit|vip|mashup|rework|bootleg)\b"
 
 if "selected_songs" not in st.session_state:
     st.session_state.selected_songs = []
@@ -33,39 +36,93 @@ if "recommended_song" not in st.session_state:
 
 PAGE_SIZE = 10
 
+
 def add_song(song_dict):
     if not any(s["track_id"] == song_dict["track_id"] for s in st.session_state.selected_songs):
         st.session_state.selected_songs.append(song_dict)
+
 
 def remove_song(track_id):
     st.session_state.selected_songs = [
         s for s in st.session_state.selected_songs if s["track_id"] != track_id
     ]
 
-def generate_recommendation(df, selected_songs, top_n=15):
+
+def parse_genres(genre_series):
+    genres = set()
+    for entry in genre_series.dropna():
+        for g in str(entry).split(","):
+            cleaned = g.strip().lower()
+            if cleaned:
+                genres.add(cleaned)
+    return genres
+
+
+def generate_recommendation(df, selected_songs, exclude_mixes=False, top_n=15):
     selected_ids = [s["track_id"] for s in selected_songs]
     selected_df = df[df["track_id"].isin(selected_ids)]
 
-    dominant_cluster = selected_df["cluster"].mode()[0]
+    if selected_df.empty:
+        return
+
+    cluster_counts = selected_df["cluster"].value_counts()
+    target_cluster = random.choices(
+        population=cluster_counts.index.tolist(),
+        weights=cluster_counts.values.tolist(),
+        k=1
+    )[0]
+
+    sub_selected_df = selected_df[selected_df["cluster"] == target_cluster]
+
+    selected_pairs = set(
+        zip(
+            selected_df["track_name"].str.strip().str.lower(),
+            selected_df["artists"].str.strip().str.lower()
+        )
+    )
 
     candidates_df = df[
-        (df["cluster"] == dominant_cluster) & (~df["track_id"].isin(selected_ids))
+        (df["cluster"] == target_cluster) & (~df["track_id"].isin(selected_ids))
     ].copy()
+
+    if exclude_mixes:
+        mask_mix = candidates_df["track_name"].str.contains(
+            MIX_KEYWORDS, case=False, regex=True, na=False
+        )
+        candidates_df = candidates_df[~mask_mix]
+
+    candidates_df = candidates_df[
+        ~candidates_df.apply(
+            lambda r: (
+                str(r["track_name"]).strip().lower(),
+                str(r["artists"]).strip().lower()
+            ) in selected_pairs,
+            axis=1
+        )
+    ]
 
     if candidates_df.empty:
         candidates_df = df[~df["track_id"].isin(selected_ids)].copy()
 
-    user_profile = selected_df[FEATURE_COLS].mean().values.reshape(1, -1)
+    local_profile = sub_selected_df[FEATURE_COLS].mean().values.reshape(1, -1)
     candidate_features = candidates_df[FEATURE_COLS].values
-    distances = euclidean_distances(user_profile, candidate_features).flatten()
+    distances = euclidean_distances(local_profile, candidate_features).flatten()
 
     candidates_df["similarity"] = 1 / (1 + distances)
 
-    selected_genres = selected_df["track_genre"].unique()
-    genre_match = candidates_df["track_genre"].isin(selected_genres)
-    candidates_df.loc[genre_match, "similarity"] = (
-            candidates_df.loc[genre_match, "similarity"] + 0.06
-    ).clip(upper=1.0)
+    target_genres = parse_genres(sub_selected_df["track_genre"])
+    if target_genres:
+        def genre_jaccard(genre_str):
+            cand_genres = {g.strip().lower() for g in str(genre_str).split(",") if g.strip()}
+            if not cand_genres:
+                return 0.0
+            overlap = len(target_genres & cand_genres)
+            return overlap / len(target_genres | cand_genres)
+
+        overlap_scores = candidates_df["track_genre"].apply(genre_jaccard)
+        candidates_df["similarity"] = (
+            candidates_df["similarity"] + (overlap_scores * 0.06)
+        ).clip(upper=1.0)
 
     top_candidates = candidates_df.sort_values(by="similarity", ascending=False).head(top_n)
     chosen = top_candidates.sample(n=1).iloc[0]
@@ -80,8 +137,8 @@ def generate_recommendation(df, selected_songs, top_n=15):
     }
 
 
-st.title("SP-REC 🎵",text_alignment="center")
-st.subheader("Spotify Recommender",text_alignment="center")
+st.title("SP-REC 🎵", text_alignment="center")
+st.subheader("Spotify Recommender", text_alignment="center")
 
 st.divider()
 
@@ -92,12 +149,12 @@ with col1:
     search_query = st.text_input("Write an artist or a song name:", "")
 
     if search_query.strip():
-        display_df = df[df["display_name"].str.contains(search_query, case=False,na=False)]
+        display_df = df[df["display_name"].str.contains(search_query, case=False, na=False)]
     else:
         display_df = df
 
     total_songs = len(display_df)
-    total_pages = max(1, (total_songs-1) // PAGE_SIZE + 1)
+    total_pages = max(1, (total_songs - 1) // PAGE_SIZE + 1)
 
     if st.session_state.current_page > total_pages:
         st.session_state.current_page = 1
@@ -109,7 +166,7 @@ with col1:
     st.caption(f"{total_songs:,} songs - Page {st.session_state.current_page} / {total_pages}")
 
     for _, row in page_tracks.iterrows():
-        r_play, r_info, r_add = st.columns([0.8,5,1])
+        r_play, r_info, r_add = st.columns([0.8, 5, 1])
 
         is_already_added = any(s["track_id"] == row["track_id"] for s in st.session_state.selected_songs)
 
@@ -122,39 +179,40 @@ with col1:
         with r_info:
             st.write(f"**{row['track_name']}** - *{row['artists']}*")
         with r_add:
-            if st.button("➕" if not is_already_added else "✅",disabled=is_already_added,key=f"add_{row['track_id']}"):
+            if st.button("➕" if not is_already_added else "✅", disabled=is_already_added, key=f"add_{row['track_id']}"):
                 add_song({
                     "track_id": row["track_id"],
                     "track_name": row["track_name"],
                     "artists": row["artists"],
-                    "track_genre" : row["track_genre"],
+                    "track_genre": row["track_genre"],
                 })
                 st.rerun()
 
     st.divider()
-    nav1 ,nav2, nav3 = st.columns([1,2,1])
+    nav1, nav2, nav3 = st.columns([1, 2, 1])
     with nav1:
-        if st.button("◀ Previous", disabled = st.session_state.current_page <= 1):
+        if st.button("◀ Previous", disabled=st.session_state.current_page <= 1):
             st.session_state.current_page -= 1
             st.rerun()
     with nav2:
-        st.markdown(f"<div style='text-align: center; padding-top: 5px; '>Page <b>{st.session_state.current_page}</b> / {total_pages}</div>", unsafe_allow_html=True)
+        st.markdown(f"<div style='text-align: center; padding-top: 5px;'>Page <b>{st.session_state.current_page}</b> / {total_pages}</div>", unsafe_allow_html=True)
     with nav3:
-        if st.button("Next ▶", disabled = (st.session_state.current_page >= total_pages)):
+        if st.button("Next ▶", disabled=(st.session_state.current_page >= total_pages)):
             st.session_state.current_page += 1
             st.rerun()
 
 with col2:
-    st.subheader("Recommendation",text_alignment="center")
+    st.subheader("Recommendation", text_alignment="center")
 
-    mincol1 ,mincol2 ,mincol3 = st.columns([1,1,1])
+    mincol1, mincol2, mincol3 = st.columns([1, 1.4, 1])
 
     with mincol2:
-        if st.button("New Recommend"):
+        exclude_mixes = st.checkbox("Exclude Remix / Mix", value=False, key="exclude_mix_toggle")
+        if st.button("New Recommend", use_container_width=True):
             if not st.session_state.selected_songs:
                 st.warning("You must select at least one song. You can select the songs from the list on left side.")
             else:
-                generate_recommendation(df, st.session_state.selected_songs)
+                generate_recommendation(df, st.session_state.selected_songs, exclude_mixes=exclude_mixes)
                 st.rerun()
 
     if st.session_state.recommended_song:
@@ -164,7 +222,7 @@ with col2:
             st.write(f"*{rec['artists']}*")
             st.caption(f"Genre: {rec['track_genre']}  •  Cluster: {rec['cluster']}  •  Match: %{rec['similarity'] * 100:.2f}")
 
-            minplay ,minadd = st.columns([1,1])
+            minplay, minadd = st.columns([1, 1])
 
             is_already_added = any(s["track_id"] == rec["track_id"] for s in st.session_state.selected_songs)
 
@@ -187,8 +245,6 @@ with col2:
                     st.rerun()
 
 
-
-
 with col3:
     st.subheader("📋 Selected Songs")
 
@@ -198,7 +254,7 @@ with col3:
         st.write(f"Selected Songs Count: **{len(st.session_state.selected_songs)}**")
 
         for song in st.session_state.selected_songs:
-            s_play, s_info, s_del = st.columns([0.8,5,1])
+            s_play, s_info, s_del = st.columns([0.8, 5, 1])
 
             with s_play:
                 is_playing = (st.session_state.active_track == song["track_id"])
